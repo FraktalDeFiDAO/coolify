@@ -1343,6 +1343,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     ]
                 );
 
+                // Also create in server_workdir for docker compose --project-directory usage
+                $server_workdir = $this->application->workdir();
+                if ($this->workdir !== $server_workdir) {
+                    $this->execute_remote_command(
+                        [
+                            "touch $server_workdir/.env",
+                        ]
+                    );
+                }
+
                 // Also create in configuration directory
                 if ($this->use_build_server) {
                     $this->server = $this->mainServer;
@@ -1408,6 +1418,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 [
                     executeInDocker($this->deployment_uuid, "cat $this->workdir/.env"),
                     'hidden' => true,
+                ]
+            );
+        }
+
+        // Write .env file to server_workdir for docker compose --project-directory usage
+        $server_workdir = $this->application->workdir();
+        if ($this->workdir !== $server_workdir) {
+            $this->execute_remote_command(
+                [
+                    "echo '$envs_base64' | base64 -d | tee $server_workdir/.env > /dev/null",
                 ]
             );
         }
