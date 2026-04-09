@@ -1,0 +1,44 @@
+# documentation: https://openlitespeed.org
+# slogan: WordPress running on OpenLiteSpeed for high-performance, lightweight web serving.
+# category: cms
+# tags: cms, blog, content, management, wordpress, openlitespeed, litespeed, mariadb
+# logo: svgs/wordpress.svg
+# port: 80
+
+services:
+  wordpress:
+    image: litespeedtech/openlitespeed:latest
+    volumes:
+      - wordpress-files:/var/www/html
+      - wordpress-conf:/usr/local/lsws/conf
+      - wordpress-logs:/usr/local/lsws/logs
+    environment:
+      - SERVICE_URL_WORDPRESS
+      - TZ=${TZ:-UTC}
+      - QUIC_ENABLE_LISTEN=${QUIC_ENABLE_LISTEN:-true}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "7080:7080"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1"]
+      interval: 2s
+      timeout: 10s
+      retries: 10
+  mariadb:
+    image: mariadb:10.11
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=$SERVICE_PASSWORD_ROOT
+      - MYSQL_DATABASE=wordpress
+      - MYSQL_USER=$SERVICE_USER_WORDPRESS
+      - MYSQL_PASSWORD=$SERVICE_PASSWORD_WORDPRESS
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 20s
+      retries: 10
