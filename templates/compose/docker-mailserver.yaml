@@ -1,0 +1,114 @@
+# documentation: https://docker-mailserver.github.io/docker-mailserver/latest/
+# slogan: Production-ready mail server with SMTP, IMAP, LDAP, anti-spam, and anti-virus
+# category: email
+# tags: mailserver,email,smtp,imap,anti-spam,anti-virus,dkim,dmarc,postfix,dovecot
+# logo: svgs/docker-mailserver.svg
+# port: 80
+
+services:
+  mailserver:
+    image: ghcr.io/docker-mailserver/docker-mailserver:15
+    hostname: ${MAILSERVER_HOSTNAME:-mail.example.com}
+    domainname: ${MAILSERVER_HOSTNAME:-mail.example.com}
+    ports:
+      - "25:25"
+      - "143:143"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+    volumes:
+      - mailserver-mail-data:/var/mail/
+      - mailserver-mail-state:/var/mail-state/
+      - mailserver-mail-logs:/var/log/mail/
+      - mailserver-config:/tmp/docker-mailserver/
+    environment:
+      - SERVICE_URL_ROUNDCUBE_80
+      - TLS_LEVEL=${TLS_LEVEL:-modern}
+      - POSTFIX_MAILBOX_SIZE_LIMIT=${POSTFIX_MAILBOX_SIZE_LIMIT:-0}
+      - ENABLE_SPAMASSASSIN=${ENABLE_SPAMASSASSIN:-1}
+      - SPAMASSASSIN_SPAM_TO_INBOX=${SPAMASSASSIN_SPAM_TO_INBOX:-1}
+      - ENABLE_CLAMAV=${ENABLE_CLAMAV:-0}
+      - ENABLE_FAIL2BAN=${ENABLE_FAIL2BAN:-0}
+      - ENABLE_POSTGREY=${ENABLE_POSTGREY:-0}
+      - ENABLE_MANAGESIEVE=${ENABLE_MANAGESIEVE:-0}
+      - ONE_DIR=1
+      - DMS_FQDN=${MAILSERVER_HOSTNAME:-mail.example.com}
+      - DMS_MTA_DOMAIN=${MAILSERVER_DOMAIN:-example.com}
+      - VIRUSMAILS_DELETE_DELAY=${VIRUSMAILS_DELETE_DELAY:-7}
+      - ENABLE_SRS=${ENABLE_SRS:-0}
+      - PERMIT_DOCKER=${PERMIT_DOCKER:-none}
+      - POSTFIX_INET_PROTOCOLS=${POSTFIX_INET_PROTOCOLS:-all}
+      - DOVECOT_INET_PROTOCOLS=${DOVECOT_INET_PROTOCOLS:-all}
+      - SPOOF_PROTECTION=${SPOOF_PROTECTION:-1}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - LOG_FORMAT=${LOG_FORMAT:-json}
+      - POSTSCREEN_ACTION=${POSTSCREEN_ACTION:-enforce}
+      - SMTPD_RECPIENT_LIMIT=${SMTPD_RECPIENT_LIMIT:-200}
+      - MESSAGE_SIZE_LIMIT=${MESSAGE_SIZE_LIMIT:-26214400}
+      - RELAY_HOST=${RELAY_HOST:-}
+    depends_on:
+      roundcubemail:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "ss --listening --ipv4 --tcp | grep --silent ':smtp' || exit 1" ]
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 1m
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_PTRACE
+
+  roundcubemail:
+    image: roundcube/roundcubemail:1.6-alpine
+    environment:
+      - ROUNDCUBEMAIL_DB_TYPE=sqlite
+      - ROUNDCUBEMAIL_DB_CONNECT_OPTIONS=/var/roundcube/db/sqlite.db?mode=0646
+      - ROUNDCUBEMAIL_DEFAULT_HOST=tls://mailserver
+      - ROUNDCUBEMAIL_SMTP_SERVER=tls://mailserver
+      - ROUNDCUBEMAIL_DEFAULT_PORT=143
+      - ROUNDCUBEMAIL_SMTP_PORT=587
+      - ROUNDCUBEMAIL_SKIN=${ROUNDCUBE_SKIN:-elastic}
+      - ROUNDCUBEMAIL_PLUGINS=${ROUNDCUBE_PLUGINS:-archive,zipdownload}
+      - ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE=${ROUNDCUBE_UPLOAD_MAX_FILESIZE:-64M}
+      - ROUNDCUBEMAIL_LOG_DRIVER=stdout
+    volumes:
+      - roundcube-data:/var/roundcube
+    healthcheck:
+      test: [ "CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  setup:
+    image: ghcr.io/docker-mailserver/docker-mailserver:15
+    hostname: ${MAILSERVER_HOSTNAME:-mail.example.com}
+    domainname: ${MAILSERVER_HOSTNAME:-mail.example.com}
+    entrypoint: [ "" ]
+    command: [ "sh", "-c", "echo 'Setup container ready. Run: docker compose exec setup setup email add user@example.com' && sleep infinity" ]
+    volumes:
+      - mailserver-mail-data:/var/mail/
+      - mailserver-mail-state:/var/mail-state/
+      - mailserver-mail-logs:/var/log/mail/
+      - mailserver-config:/tmp/docker-mailserver/
+    environment:
+      - TLS_LEVEL=${TLS_LEVEL:-modern}
+      - DMS_FQDN=${MAILSERVER_HOSTNAME:-mail.example.com}
+      - ONE_DIR=1
+    profiles:
+      - tools
+    restart: "no"
+
+networks:
+  default:
+    name: mailserver-network
+
+volumes:
+  mailserver-mail-data:
+  mailserver-mail-state:
+  mailserver-mail-logs:
+  mailserver-config:
+  roundcube-data:
